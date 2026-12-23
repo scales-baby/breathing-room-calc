@@ -1,8 +1,16 @@
 {
   "name": "@scales-baby/breathing-room-calc",
-  "version": "1.0.0",
-  "description": "Am I okay until payday? Cash, bills and days in. Roomy, Snug or Tight out, exact to the cent.",
-  "keywords": ["personal-finance", "budgeting", "payday", "safe-to-spend", "calculator", "typescript", "cli"],
+  "version": "1.1.0",
+  "description": "Am I okay until payday, and can I afford this? Cash, bills and days in. Roomy, Snug or Tight out, exact to the cent.",
+  "keywords": [
+    "personal-finance",
+    "budgeting",
+    "payday",
+    "safe-to-spend",
+    "calculator",
+    "typescript",
+    "cli"
+  ],
   "homepage": "https://hoard.scales.baby/#your-numbers",
   "bugs": "https://github.com/scales-baby/breathing-room-calc/issues",
   "repository": {
@@ -21,7 +29,9 @@
   "bin": {
     "breathing-room": "dist/cli.js"
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=22"
   },

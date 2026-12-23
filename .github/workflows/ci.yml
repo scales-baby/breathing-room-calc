@@ -27,3 +27,4 @@ jobs:
           npm install -g ./scales-baby-breathing-room-calc-*.tgz
           breathing-room --version
           breathing-room --cash 2400 --bills 1450,60,48 --days 11 --currency SGD --json
+          breathing-room --cash 2400 --bills 1450,60,48 --days 11 --can-i-afford 150 --json

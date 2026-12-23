@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { calculateBreathingRoom } from "../dist/index.js";
+import { calculateBreathingRoom, canIAfford, formatMoney } from "../dist/index.js";
 import { askFor, readBills, readDays } from "../dist/read.js";
 
 // Every test here runs the built command as its own process.
@@ -102,6 +102,97 @@ describe("--input", () => {
   }
   test("refuses a file that is not there", () => assert.match(json(["--input", join(folder, "no.json")]).data.error, /Could not read/));
   test("refuses flags that would be ignored", () => assert.match(json(["--input", "-", "--cash", "1"], "{}").data.error, /not both/));
+});
+
+describe("--can-i-afford", () => {
+  const input = { cashCents: 240_000, bills: [145_000, 6_000, 4_800], daysUntilPayday: 11 };
+  const buy = (price: string, base = EXAMPLE) => run([...base, "--can-i-afford", price]);
+
+  test("--json prints what the library returns, and the currency", () => {
+    const { code, data } = json([...EXAMPLE, "--currency", "SGD", "--can-i-afford", "150"]);
+    assert.equal(code, 0);
+    assert.deepEqual(data, { currency: "SGD", ...canIAfford(input, 15_000) });
+  });
+  test("the JSON has exactly the documented fields, in order", () => {
+    const room = ["state", "freeToSpendCents", "dailySafeCents", "shortfallCents", "coveredBills", "uncoveredBills"];
+    const { data } = json([...EXAMPLE, "--can-i-afford", "900"]);
+    assert.deepEqual(Object.keys(data), ["currency", "priceCents", "affordable", "before", "after"]);
+    assert.deepEqual([Object.keys(data.before), Object.keys(data.after)], [room, room]);
+    assert.deepEqual(Object.keys(data.after.uncoveredBills[0]), ["name", "amountCents", "fundedCents", "shortCents"]);
+    assert.equal(data.affordable, false);
+  });
+  test("without it, the JSON is the same as in 1.0.0", () => {
+    assert.deepEqual(Object.keys(json(EXAMPLE).data), ["currency", "state", "freeToSpendCents", "dailySafeCents", "shortfallCents", "coveredBills", "uncoveredBills"]);
+  });
+  test("works with --input, --floor and an equals sign", () => {
+    const { data } = json(["--input", "-", "--can-i-afford=0.29"], JSON.stringify({ ...input, currency: "GBP" }));
+    assert.deepEqual(data, { currency: "GBP", ...canIAfford(input, 29) });
+    assert.equal(json([...EXAMPLE, "--floor", "62.90", "--can-i-afford", "150"]).data.after.state, "roomy");
+    assert.equal(json([...EXAMPLE, "--floor", "62.91", "--can-i-afford", "150"]).data.after.state, "snug");
+  });
+  test("the state changes on the exact cent", () => {
+    // 842.00 is free, and 11 days at 20.00 need 220.00 of it.
+    const after = (price: string) => json([...EXAMPLE, "--can-i-afford", price]).data.after.state;
+    assert.deepEqual(["622", "622.01", "842", "842.01"].map(after), ["roomy", "snug", "snug", "tight"]);
+  });
+  test("60 made-up purchases agree with the library, from typed decimals to JSON", () => {
+    for (let i = 1; i <= 60; i++) {
+      const [cashCents, bill, priceCents] = [(i * 7_919) % 50_000, (i * 104_729) % 30_000, 1 + ((i * 1_299_709) % 20_000)];
+      const typed = (cents: number) => formatMoney(cents).slice(1);
+      const { data } = json(["--cash", typed(cashCents), "--bills", typed(bill).replaceAll(",", ""), "--days", String(i % 32), "--can-i-afford", typed(priceCents)]);
+      assert.deepEqual(data, { currency: "USD", ...canIAfford({ cashCents, bills: [bill], daysUntilPayday: i % 32 }, priceCents) });
+    }
+  });
+
+  const bad: [string, string, RegExp][] = [
+    ["zero", "0", /price above zero/],
+    ["zero with cents", "0.00", /price above zero/],
+    ["a negative price", "-5", /price above zero/],
+    ["words", "lots", /"lots" is hard to read/],
+    ["a blank", "", /hard to read/],
+    ["part of a cent", "1.005", /hard to read/],
+    ["an amount that could mean two things", "1.200", /hard to read/],
+    ["an amount too large to hold", "90071992547409.92", /too large/],
+    ["an amount too large to subtract", "90071992547409.91", /too large/],
+  ];
+  for (const [name, price, message] of bad) {
+    test(`refuses ${name}`, () => {
+      const base = name.endsWith("subtract") ? ["--cash", "-1", "--bills", "0", "--days", "1"] : EXAMPLE;
+      const { code, out, err } = buy(price, base);
+      assert.deepEqual([code, out], [2, ""]);
+      assert.match(err, message);
+      const asJson = json([...base, "--can-i-afford", price]);
+      assert.equal(asJson.code, 2);
+      assert.deepEqual(Object.keys(asJson.data), ["error"]);
+    });
+  }
+  test("refuses a missing price", () => assert.match(run([...EXAMPLE, "--can-i-afford"]).err, /--can-i-afford.*missing/));
+  test("a bad price is caught before the missing numbers are asked for", () => assert.match(run(["--can-i-afford", "0"]).err, /price above zero/));
+
+  test("every answer says it plainly, and exits with 0", () => {
+    const cases: [string, string[], RegExp][] = [
+      ["150", EXAMPLE, /^Yes\. \$150\.00 fits, and you stay Roomy\.[^]*Safe each day +\$76\.54 +\$62\.90  for 11 days\n\nYour bills stay covered\. Enjoy it/],
+      ["700", EXAMPLE, /^It fits, and \$700\.00 takes you from Roomy to Snug\.[^]*under \$20\.00 a day/],
+      ["842", EXAMPLE, /from Roomy to Snug\.[^]*Nothing would be left/],
+      ["900", EXAMPLE, /^Not before payday\. \$900\.00 would take you from Roomy to Tight, with \$58\.00 to find\.[^]*To find +\$0\.00 +\$58\.00\n[^]*Bills go first\./],
+      ["5", ["--cash", "50", "--bills", "10", "--days", "9"], /^Yes\. \$5\.00 fits, and you stay Snug\./],
+      ["45", ["--cash", "50", "--bills", "10", "--days", "9"], /from Snug to Tight, with \$5\.00 to find/],
+      ["5", ["--cash", "10", "--bills", "20", "--days", "3"], /^Not before payday\. You are already Tight, with \$10\.00 to find before buying anything\.[^]*To find +\$10\.00 +\$15\.00/],
+      ["5", ["--cash", "50", "--bills", "0", "--days", "0"], /for 1 day\n\nNo bills are due before payday\. Enjoy it/],
+      ["60", ["--cash", "50", "--bills", "0", "--days", "1"], /balance below zero/],
+    ];
+    for (const [price, base, words] of cases) {
+      const { code, out, err } = buy(price, base);
+      assert.deepEqual([code, err], [0, ""]);
+      assert.match(out, words);
+      assert.doesNotMatch(out, /overspent|over budget|fail|bad|warning|should|!/i);
+    }
+  });
+  test("--help shows it and links to the browser version", () => {
+    const { out } = run(["--help"]);
+    assert.match(out, /--can-i-afford <amount>/);
+    assert.ok(out.includes("https://hoard.scales.baby/can-i-afford-this"));
+  });
 });
 
 describe("the words", () => {

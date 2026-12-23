@@ -1,21 +1,28 @@
 // The words for a result. No blame, and Tight always comes with a next step.
 
+import type { Affordability } from "./afford.js";
 import type { BreathingRoom, BreathingRoomInput } from "./engine.js";
 import { formatMoney, type Currency } from "./money.js";
 
 const plain = (name: string) => name.replace(/\p{Cc}+/gu, " ");
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-function table(rows: string[][]): string {
+/** A label, then right-aligned amounts, then a note. */
+function table(rows: string[][], amounts = 1): string {
   const width = (column: number) => Math.max(...rows.map((row) => row[column]?.length ?? 0));
-  const [label, amount] = [width(0), width(1)];
-  return rows
-    .map(([a = "", b = "", note = ""]) => `  ${a.padEnd(label)}  ${b.padStart(amount)}  ${note}`.trimEnd())
-    .join("\n");
+  const line = (row: string[]) =>
+    Array.from({ length: amounts + 2 }, (_, i) => {
+      const cell = row[i] ?? "";
+      return i === 0 ? cell.padEnd(width(i)) : i <= amounts ? cell.padStart(width(i)) : cell;
+    });
+  return rows.map((row) => `  ${line(row).join("  ")}`.trimEnd()).join("\n");
 }
 
+type Known = Required<Pick<BreathingRoomInput, "cashCents" | "daysUntilPayday" | "dailyFloorCents">>;
+const STATE = { roomy: "Roomy", snug: "Snug", tight: "Tight" } as const;
+
 export function describe(
-  input: Required<Pick<BreathingRoomInput, "cashCents" | "daysUntilPayday" | "dailyFloorCents">>,
+  input: Known,
   room: BreathingRoom,
   currency: Currency,
 ): string {
@@ -61,6 +68,46 @@ export function describe(
       ["Free to spend", say(room.freeToSpendCents)],
       ["Safe each day", say(room.dailySafeCents), `for ${days}`],
     ]),
+    next,
+  ].join("\n\n");
+}
+
+export function describeAfford(input: Known, { priceCents, before, after }: Affordability, currency: Currency): string {
+  const say = (cents: number) => formatMoney(cents, currency);
+  const price = say(priceCents);
+  const pair = (label: string, read: (room: BreathingRoom) => string, note = "") => [label, read(before), read(after), note];
+
+  const answer =
+    before.state === "tight"
+      ? `Not before payday. You are already Tight, with ${say(before.shortfallCents)} to find before buying anything.`
+      : after.state === "tight"
+        ? `Not before payday. ${price} would take you from ${STATE[before.state]} to Tight, with ${say(after.shortfallCents)} to find.`
+        : after.state === before.state
+          ? `Yes. ${price} fits, and you stay ${STATE[after.state]}.`
+          : `It fits, and ${price} takes you from ${STATE[before.state]} to ${STATE[after.state]}.`;
+  const bills = after.coveredBills.length + after.uncoveredBills.length;
+  const covered = bills ? "Your bills stay covered" : "No bills are due before payday";
+  const next =
+    after.state === "tight"
+      ? `${bills ? "Bills go first." : "That would leave your balance below zero."} This can wait until payday.`
+      : after.state === "roomy"
+        ? `${covered}. Enjoy it, if you want it.`
+        : after.freeToSpendCents === 0
+          ? `${covered}. Nothing would be left for food and travel, so payday may be a kinder time.`
+          : `${covered}. It leaves under ${say(input.dailyFloorCents)} a day, so payday may be a kinder time.`;
+
+  return [
+    answer,
+    table(
+      [
+        ["", "Before", "After"],
+        pair("Breathing Room", (room) => STATE[room.state]),
+        pair("Free to spend", (room) => say(room.freeToSpendCents)),
+        ...(after.state === "tight" ? [pair("To find", (room) => say(room.shortfallCents))] : []),
+        pair("Safe each day", (room) => say(room.dailySafeCents), `for ${count(input.daysUntilPayday || 1, "day")}`),
+      ],
+      2,
+    ),
     next,
   ].join("\n\n");
 }

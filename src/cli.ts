@@ -2,7 +2,8 @@
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { describe } from "./describe.js";
+import { canIAfford } from "./afford.js";
+import { describe, describeAfford } from "./describe.js";
 import { calculateBreathingRoom, DEFAULT_DAILY_FLOOR_CENTS, type BreathingRoomInput } from "./engine.js";
 import { parseCurrency, parseMoney, type Currency } from "./money.js";
 import { askFor, readBills, readDays } from "./read.js";
@@ -12,6 +13,7 @@ const HELP = `breathing-room: am I okay until payday?
   breathing-room                     Asks for your numbers
   breathing-room --cash 2400 --bills 1450,60,48 --days 11
   breathing-room --cash 2400 --bills Rent=1450,Phone=60 --days 11 --json
+  breathing-room --cash 2400 --bills 1450,60,48 --days 11 --can-i-afford 150
 
   --cash <amount>      Money you have today. Can be below zero
   --bills <list>       Bills due before payday, soonest first. 0 if there are none
@@ -19,13 +21,16 @@ const HELP = `breathing-room: am I okay until payday?
   --days <number>      Days until payday. 0 if it is today
   --floor <amount>     What an ordinary day needs (20 by default)
   --currency <code>    USD, SGD, GBP, EUR or AUD (USD by default)
+  --can-i-afford <amount>
+                       See your days before and after buying one thing today
   --json               Print the result as JSON, in cents
   --input <file>       Read the numbers from a JSON file, in cents. - for standard input
   -h, --help
   -v, --version
 
 Nothing is saved or sent.
-In your browser: https://hoard.scales.baby/#your-numbers`;
+In your browser: https://hoard.scales.baby/#your-numbers
+Can I afford this: https://hoard.scales.baby/can-i-afford-this`;
 
 const OPTIONS = {
   cash: { type: "string" },
@@ -33,6 +38,7 @@ const OPTIONS = {
   days: { type: "string" },
   floor: { type: "string" },
   currency: { type: "string" },
+  "can-i-afford": { type: "string" },
   input: { type: "string" },
   json: { type: "boolean" },
   help: { type: "boolean", short: "h" },
@@ -45,7 +51,7 @@ function parse(args: string[]) {
   // Node reads "--cash -50" as two options. Join them, so an overdrawn balance works.
   const joined: string[] = [];
   for (const arg of args) {
-    if (/^-[\d.]/.test(arg) && /^--(cash|bills|days|floor)$/.test(joined.at(-1) ?? "")) joined.push(`${joined.pop()}=${arg}`);
+    if (/^-[\d.]/.test(arg) && /^--(cash|bills|days|floor|can-i-afford)$/.test(joined.at(-1) ?? "")) joined.push(`${joined.pop()}=${arg}`);
     else joined.push(arg);
   }
   try {
@@ -124,6 +130,10 @@ async function main(args: string[]): Promise<string> {
   if (flags.help) return HELP;
   if (flags.version) return JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
+  // Read first, so a mistyped price is caught before any questions are asked.
+  const price = flags["can-i-afford"] === undefined ? undefined : parseMoney(flags["can-i-afford"]);
+  if (price !== undefined && price <= 0) throw new Error("--can-i-afford needs a price above zero.");
+
   let currency: Currency = parseCurrency(flags.currency ?? "USD");
   let numbers: Numbers;
   if (flags.input === undefined) numbers = await fromFlags(flags);
@@ -135,6 +145,10 @@ async function main(args: string[]): Promise<string> {
     if (flags.currency === undefined && file.currency !== undefined) currency = parseCurrency(file.currency);
   }
 
+  if (price !== undefined) {
+    const result = canIAfford(numbers, price);
+    return flags.json ? JSON.stringify({ currency, ...result }, null, 2) : describeAfford(numbers, result, currency);
+  }
   const room = calculateBreathingRoom(numbers);
   return flags.json ? JSON.stringify({ currency, ...room }, null, 2) : describe(numbers, room, currency);
 }

@@ -1,7 +1,7 @@
 // Thousands of made-up households. The seed is fixed, so a failure can be repeated.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { calculateBreathingRoom, formatMoney, parseMoney, type BreathingRoom } from "../dist/index.js";
+import { calculateBreathingRoom, canIAfford, formatMoney, parseMoney, type Affordability, type BreathingRoom } from "../dist/index.js";
 
 const RUNS = 20_000;
 
@@ -119,6 +119,78 @@ describe(`${RUNS.toLocaleString("en")} households`, () => {
     const fixed = calculateBreathingRoom({ ...h, cashCents: h.cashCents + r.shortfallCents });
     assert.equal(fixed.uncoveredBills.length, 0);
     assert.equal(fixed.shortfallCents, 0);
+  });
+});
+
+// Half the prices sit within a cent of a line between two states.
+function price(h: Household, r: BreathingRoom, pick: Pick): number {
+  const roomyLine = r.freeToSpendCents - h.dailyFloorCents * Math.max(1, h.daysUntilPayday);
+  const lines = [roomyLine, r.freeToSpendCents, h.cashCents];
+  const near = lines[pick(0, 2)]! + pick(-1, 1);
+  const any = pick(1, [100, 50_000, 2_000_000_000_000][pick(0, 2)]!);
+  return pick(0, 1) && near > 0 ? near : any;
+}
+
+function alwaysBuying(name: string, check: (h: Household, a: Affordability, pick: Pick) => void) {
+  always(name, (h, r, pick) => check(h, canIAfford(h, price(h, r, pick)), pick));
+}
+
+describe(`${RUNS.toLocaleString("en")} purchases`, () => {
+  const rank = { tight: 0, snug: 1, roomy: 2 };
+
+  test("reach all six ways a purchase can go, often", () => {
+    const pick = randomizer(20_261_223);
+    const seen: Record<string, number> = {};
+    for (let i = 0; i < RUNS; i++) {
+      const h = household(pick);
+      const { before, after } = canIAfford(h, price(h, calculateBreathingRoom(h), pick));
+      const key = `${before.state} to ${after.state}`;
+      seen[key] = (seen[key] ?? 0) + 1;
+    }
+    assert.deepEqual(Object.keys(seen).sort(), ["roomy to roomy", "roomy to snug", "roomy to tight", "snug to snug", "snug to tight", "tight to tight"]);
+    for (const [key, times] of Object.entries(seen)) assert.ok(times > 200, `${key}: only ${times}`);
+  });
+
+  alwaysBuying("match the same rule written in BigInt, before and after", (h, a) => {
+    for (const [room, cashCents] of [[a.before, h.cashCents], [a.after, h.cashCents - a.priceCents]] as const) {
+      assert.deepEqual({ state: room.state, free: room.freeToSpendCents, daily: room.dailySafeCents, short: room.shortfallCents }, oracle({ ...h, cashCents }));
+    }
+  });
+
+  alwaysBuying("buying it reads the same as having that much less, or one more bill", (h, a) => {
+    assert.deepEqual(a.before, calculateBreathingRoom(h));
+    assert.deepEqual(a.after, calculateBreathingRoom({ ...h, cashCents: h.cashCents - a.priceCents }));
+    const asBill = calculateBreathingRoom({ ...h, bills: [...h.bills, a.priceCents] });
+    for (const key of ["state", "freeToSpendCents", "dailySafeCents", "shortfallCents"] as const) assert.equal(a.after[key], asBill[key]);
+  });
+
+  alwaysBuying("every cent of the price is accounted for", (_, a) => {
+    const spent = a.before.freeToSpendCents - a.after.freeToSpendCents;
+    const missing = a.after.shortfallCents - a.before.shortfallCents;
+    assert.equal(spent + missing, a.priceCents);
+    assert.ok(spent >= 0 && missing >= 0);
+  });
+
+  alwaysBuying("it is affordable exactly when the price fits in what is free", (_, a) => {
+    assert.equal(a.affordable, a.before.state !== "tight" && a.priceCents <= a.before.freeToSpendCents);
+    assert.equal(a.affordable, a.after.shortfallCents === 0);
+  });
+
+  alwaysBuying("a purchase never makes things better, and a dearer one is never better", (h, a) => {
+    const dearer = canIAfford(h, a.priceCents + 1);
+    assert.ok(rank[a.after.state] <= rank[a.before.state] && rank[dearer.after.state] <= rank[a.after.state]);
+    assert.ok(a.after.dailySafeCents <= a.before.dailySafeCents && dearer.after.dailySafeCents <= a.after.dailySafeCents);
+  });
+
+  alwaysBuying("two purchases in a row equal one of the same total", (h, a, pick) => {
+    const second = pick(1, 100_000);
+    const split = canIAfford({ ...h, cashCents: h.cashCents - a.priceCents }, second);
+    assert.deepEqual(split.after, canIAfford(h, a.priceCents + second).after);
+  });
+
+  alwaysBuying("every amount is a whole number of cents, and none is negative zero", (_, a) => {
+    const amounts = [a.priceCents, ...[a.before, a.after].flatMap((r) => [r.freeToSpendCents, r.dailySafeCents, r.shortfallCents])];
+    for (const cents of amounts) assert.ok(Number.isSafeInteger(cents) && cents >= 0 && !Object.is(cents, -0));
   });
 });
 

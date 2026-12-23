@@ -10,7 +10,7 @@
 [**Try it in your browser with your own numbers**](https://hoard.scales.baby/#your-numbers), or run it here:
 
 ```sh
-npx -y --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.0.0/breathing-room-calc-1.0.0.tgz \
+npx -y --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.1.0/breathing-room-calc-1.1.0.tgz \
   --cash 2400 --bills 1450,60,48 --days 11 --currency SGD
 ```
 
@@ -24,6 +24,8 @@ Roomy. Your bills are covered until payday.
 
 Nothing to fix. Go enjoy your evening.
 ```
+
+Thinking of buying something? Add `--can-i-afford 700` to [see your days before and after](#can-i-afford-this).
 
 You need Node 22 or later. Your numbers stay on your computer.
 
@@ -64,10 +66,33 @@ Ask whoever you owe what can move, before the first due date. Other plans can wa
 
 Cash goes to bills in the order you list them, so put the soonest first. Once one falls short, nothing is left for the bills after it.
 
+## Can I afford this?
+
+Add a price to see what one purchase, paid in full today, does to your days until payday:
+
+```sh
+breathing-room --cash 2400 --bills 1450,60,48 --days 11 --can-i-afford 700
+```
+
+```
+It fits, and $700.00 takes you from Roomy to Snug.
+
+                   Before    After
+  Breathing Room    Roomy     Snug
+  Free to spend   $842.00  $142.00
+  Safe each day    $76.54   $12.90  for 11 days
+
+Your bills stay covered. It leaves under $20.00 a day, so payday may be a kinder time.
+```
+
+The price comes off your cash and the same rule runs again. At $622.00 you would still be Roomy. Above $842.00 a bill would be short, so the answer is to wait until payday.
+
+No terminal? Use [Can I afford this?](https://hoard.scales.baby/can-i-afford-this) in your browser. With the same numbers and no savings goal, its daily amounts match these to the cent, and it calls the same purchases Tight. It has an extra word, Steady, and also looks at how much of your free money the price takes, so its word can differ from this one.
+
 ## Command line
 
 ```sh
-npm install -g --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.0.0/breathing-room-calc-1.0.0.tgz
+npm install -g --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.1.0/breathing-room-calc-1.1.0.tgz
 breathing-room
 ```
 
@@ -80,6 +105,7 @@ With no options it asks for your numbers.
 | `--days 11` | Days until payday |
 | `--floor 20` | What an ordinary day needs |
 | `--currency SGD` | USD, SGD, GBP, EUR or AUD. This changes the symbol and converts nothing |
+| `--can-i-afford 150` | See your days before and after buying one thing today |
 | `--json` | Print the result as JSON |
 | `--input month.json` | Read the numbers from a JSON file. Use `-` for standard input |
 
@@ -123,32 +149,105 @@ echo '{
 }
 ```
 
+With `--can-i-afford`, you get `before` and `after`, each with the fields above:
+
+```sh
+breathing-room --cash 1000 --bills Rent=800 --days 5 --can-i-afford 50 --json
+```
+
+```json
+{
+  "currency": "USD",
+  "priceCents": 5000,
+  "affordable": true,
+  "before": {
+    "state": "roomy",
+    "freeToSpendCents": 20000,
+    "dailySafeCents": 4000,
+    "shortfallCents": 0,
+    "coveredBills": [
+      {
+        "name": "Rent",
+        "amountCents": 80000
+      }
+    ],
+    "uncoveredBills": []
+  },
+  "after": {
+    "state": "roomy",
+    "freeToSpendCents": 15000,
+    "dailySafeCents": 3000,
+    "shortfallCents": 0,
+    "coveredBills": [
+      {
+        "name": "Rent",
+        "amountCents": 80000
+      }
+    ],
+    "uncoveredBills": []
+  }
+}
+```
+
+`affordable` is `true` when every bill is still covered after buying it. That includes Snug, so read `after.state` if you want to stay Roomy.
+
 All three states exit with code 0, because Tight is an answer and not an error. Input that cannot be read exits with code 2 and prints `{"error": "..."}`.
+
+### In scripts, launchers and ledgers
+
+For a Raycast or Alfred script, [jq](https://jqlang.org) picks out one field:
+
+```sh
+breathing-room --cash 2400 --bills 1450,60,48 --days 11 --can-i-afford 150 --json | jq -r .after.state
+# roomy
+```
+
+Take today's cash from hledger:
+
+```sh
+breathing-room --bills 1450,60,48 --days 11 --can-i-afford 150 --json \
+  --cash "$(hledger balance assets:checking -N --format '%(total)' | tr -d '$ ')"
+```
+
+Or from Beancount:
+
+```sh
+breathing-room --bills 1450,60,48 --days 11 --can-i-afford 150 --json \
+  --cash "$(bean-query -q -f csv main.beancount "SELECT sum(number) WHERE account = 'Assets:Checking'" | tail -1 | tr -d '\r')"
+```
+
+Both expect an account that holds one currency.
 
 ## TypeScript
 
 ```sh
-npm install --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.0.0/breathing-room-calc-1.0.0.tgz
+npm install --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.1.0/breathing-room-calc-1.1.0.tgz
 ```
 
 On npm 12, also add `allow-remote=root` to the `.npmrc` in your project. Without it, later runs of `npm install` and `npm ci` stop with `EALLOWREMOTE`.
 
 ```ts
-import { calculateBreathingRoom, formatMoney } from "@scales-baby/breathing-room-calc";
+import { calculateBreathingRoom, canIAfford, formatMoney } from "@scales-baby/breathing-room-calc";
 
-const room = calculateBreathingRoom({
+const month = {
   cashCents: 240_000,
   bills: [{ name: "Rent", amountCents: 145_000 }, 6_000, 4_800],
   daysUntilPayday: 11,
   dailyFloorCents: 2_000, // optional
-});
+};
 
+const room = calculateBreathingRoom(month);
 room.state; // "roomy"
 room.freeToSpendCents; // 84200
 formatMoney(room.dailySafeCents, "SGD"); // "S$76.54"
+
+const shoes = canIAfford(month, 70_000);
+shoes.affordable; // true
+shoes.after.state; // "snug"
+shoes.after.dailySafeCents; // 1290
 ```
 
-It is one pure function, and it runs in browsers too. Amounts that are not whole cents are refused, never rounded.
+Both are pure functions, and they run in browsers too. Amounts that are not whole cents are refused, never rounded.
 
 `parseMoney("1,450.50")` gives `145050`. It refuses text that could mean two amounts, such as `1.200`.
 
@@ -158,8 +257,10 @@ It is one pure function, and it runs in browsers too. Amounts that are not whole
 - Every cent missing is on a bill or the overdraft.
 - Another cent of cash never makes the answer worse.
 - If you spend the daily amount every day, the bills are still covered on payday.
+- Every cent of a price comes out of what is free or shows up as missing.
+- A purchase never makes the answer better, and a dearer one is never better than a cheaper one.
 
-Each one is checked on thousands of made-up households, and the arithmetic is checked against a second version written in BigInt.
+Each one is checked on thousands of made-up households and purchases, and the arithmetic is checked against a second version written in BigInt.
 
 ## From the makers of Hoard
 
