@@ -1,0 +1,40 @@
+{
+  "name": "@scales-baby/breathing-room-calc",
+  "version": "1.0.0",
+  "description": "Am I okay until payday? Cash, bills and days in. Roomy, Snug or Tight out, exact to the cent.",
+  "keywords": ["personal-finance", "budgeting", "payday", "safe-to-spend", "calculator", "typescript", "cli"],
+  "homepage": "https://hoard.scales.baby/#your-numbers",
+  "bugs": "https://github.com/scales-baby/breathing-room-calc/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scales-baby/breathing-room-calc.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "breathing-room": "dist/cli.js"
+  },
+  "files": ["dist"],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc",
+    "typecheck:tests": "tsc -p tests",
+    "test": "npm run build && npm run typecheck:tests && node --test tests/*.test.mts",
+    "prepack": "npm run build"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^7.1.2"
+  }
+}
