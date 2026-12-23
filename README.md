@@ -10,7 +10,7 @@
 [**Try it in your browser with your own numbers**](https://hoard.scales.baby/#your-numbers), or run it here:
 
 ```sh
-npx -y https://github.com/scales-baby/breathing-room-calc/releases/download/v1.0.0/breathing-room-calc-1.0.0.tgz \
+npx -y --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.0.0/breathing-room-calc-1.0.0.tgz \
   --cash 2400 --bills 1450,60,48 --days 11 --currency SGD
 ```
 
@@ -26,6 +26,8 @@ Nothing to fix. Go enjoy your evening.
 ```
 
 You need Node 22 or later. Your numbers stay on your computer.
+
+It is not on npm yet, so it installs from the GitHub release. npm 12 blocks installs from a URL with `EALLOWREMOTE` unless you pass `--allow-remote=all`. The flag applies to that one command, and npm 10 and 11 accept it too.
 
 ## The rule
 
@@ -65,7 +67,7 @@ Cash goes to bills in the order you list them, so put the soonest first. Once on
 ## Command line
 
 ```sh
-npm install -g https://github.com/scales-baby/breathing-room-calc/releases/download/v1.0.0/breathing-room-calc-1.0.0.tgz
+npm install -g --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.0.0/breathing-room-calc-1.0.0.tgz
 breathing-room
 ```
 
@@ -126,8 +128,10 @@ All three states exit with code 0, because Tight is an answer and not an error. 
 ## TypeScript
 
 ```sh
-npm install https://github.com/scales-baby/breathing-room-calc/releases/download/v1.0.0/breathing-room-calc-1.0.0.tgz
+npm install --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.0.0/breathing-room-calc-1.0.0.tgz
 ```
+
+On npm 12, also add `allow-remote=root` to the `.npmrc` in your project. Without it, later runs of `npm install` and `npm ci` stop with `EALLOWREMOTE`.
 
 ```ts
 import { calculateBreathingRoom, formatMoney } from "@scales-baby/breathing-room-calc";
