@@ -10,8 +10,12 @@
 
 export type State = "roomy" | "snug" | "tight";
 
-/** A bill in cents, with a name if you have one. */
-export type BillInput = number | { name?: string; amountCents: number };
+/**
+ * A bill in cents, with a name if you have one. A due date is only carried through
+ * to the result: every bill given to calculateBreathingRoom counts. To pick the
+ * bills due before payday, use planUntilPayday first.
+ */
+export type BillInput = number | { name?: string; amountCents: number; dueDate?: string };
 
 export type BreathingRoomInput = {
   /** Money you have today. Below zero for an overdrawn account. */
@@ -24,7 +28,7 @@ export type BreathingRoomInput = {
   dailyFloorCents?: number;
 };
 
-export type Bill = { name: string; amountCents: number };
+export type Bill = { name: string; amountCents: number; dueDate?: string };
 
 /** `fundedCents` + `shortCents` is always `amountCents`. */
 export type UncoveredBill = Bill & { fundedCents: number; shortCents: number };
@@ -45,7 +49,7 @@ export type BreathingRoom = {
 /** 20.00 a day, in whichever currency you use. */
 export const DEFAULT_DAILY_FLOOR_CENTS = 2_000;
 
-function whole(value: unknown, name: string, min = 0): number {
+export function whole(value: unknown, name: string, min = 0): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value)) {
     throw new TypeError(`${name} must be a whole number.`);
   }
@@ -53,13 +57,14 @@ function whole(value: unknown, name: string, min = 0): number {
   return value === 0 ? 0 : value; // -0 becomes 0
 }
 
-function readBill(bill: unknown, index: number): Bill {
+export function readBill(bill: unknown, index: number): Bill {
   const at = `bills[${index}]`;
   const fallback = `Bill ${index + 1}`;
   if (typeof bill !== "object" || bill === null) return { name: fallback, amountCents: whole(bill, at) };
-  const { name, amountCents } = bill as { name?: unknown; amountCents?: unknown };
+  const { name, amountCents, dueDate } = bill as { name?: unknown; amountCents?: unknown; dueDate?: unknown };
   if (name !== undefined && typeof name !== "string") throw new TypeError(`${at}.name must be text.`);
-  return { name: name?.trim() || fallback, amountCents: whole(amountCents, `${at}.amountCents`) };
+  if (dueDate !== undefined && typeof dueDate !== "string") throw new TypeError(`${at}.dueDate must be text, written like 2027-01-29.`);
+  return { name: name?.trim() || fallback, amountCents: whole(amountCents, `${at}.amountCents`), ...(dueDate !== undefined && { dueDate }) };
 }
 
 export function calculateBreathingRoom(input: BreathingRoomInput): BreathingRoom {

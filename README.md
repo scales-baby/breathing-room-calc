@@ -10,7 +10,7 @@
 [**Try it in your browser with your own numbers**](https://hoard.scales.baby/#your-numbers), or run it here:
 
 ```sh
-npx -y --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.1.0/breathing-room-calc-1.1.0.tgz \
+npx -y --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.2.0/breathing-room-calc-1.2.0.tgz \
   --cash 2400 --bills 1450,60,48 --days 11 --currency SGD
 ```
 
@@ -26,6 +26,8 @@ Nothing to fix. Go enjoy your evening.
 ```
 
 Thinking of buying something? Add `--can-i-afford 700` to [see your days before and after](#can-i-afford-this).
+
+Paid weekly or every 2 weeks? Add `--cadence` and it [finds your next payday and the bills before it](#paid-weekly-every-2-weeks-or-monthly).
 
 You need Node 22 or later. Your numbers stay on your computer.
 
@@ -89,10 +91,78 @@ The price comes off your cash and the same rule runs again. At $622.00 you would
 
 No terminal? Use [Can I afford this?](https://hoard.scales.baby/can-i-afford-this) in your browser. With the same numbers and no savings goal, its daily amounts match these to the cent, and it calls the same purchases Tight. It has an extra word, Steady, and also looks at how much of your free money the price takes, so its word can differ from this one.
 
+## Paid weekly, every 2 weeks or monthly
+
+Give it how often you are paid and the date of any payday you know. It counts the days for you:
+
+```sh
+breathing-room --cash 2400 --bills Rent=1450@1,Phone=60@20 --cadence fortnightly --anchor 2027-01-01 --today 2027-01-20
+```
+
+```
+Roomy. Your bills are covered until payday.
+
+  Cash today     $2,400.00
+  Bills (1)        -$60.00
+  Free to spend  $2,340.00
+  Safe each day    $260.00  for 9 days
+
+  Phone  $60.00  due Wed 20 Jan 2027
+
+Nothing to fix. Go enjoy your evening.
+
+Next payday: Fri 29 Jan 2027, in 9 days.
+Not counted, due on payday or later: Rent (Mon 1 Feb 2027).
+```
+
+Leave out `--today` to count from today.
+
+| `--cadence` | Your paydays |
+| --- | --- |
+| `weekly` | Every 7 days from the anchor |
+| `fortnightly` or `biweekly` | Every 14 days from the anchor, not twice a month |
+| `monthly` | The anchor's day of every month. The 31st becomes 28 February, then 31 March |
+
+- Some months hold 3 fortnightly paydays. From 1 January 2027 they fall on 1, 15 and 29 January, then 12 and 26 February.
+- Paydays are counted as dates, not hours, so a clock change never moves one.
+- No payday is counted before the anchor. If a new job first pays on 28 January, use that date.
+- On a payday it counts to the next one. If today's pay has not landed, leave it out of your cash, or use `--days 0` to look at today only.
+- Weekends and public holidays do not move a payday here. If yours moves, use `--days`.
+
+### Due dates
+
+`Rent=1450@1` is due on the 1st of every month. `Tax=300@2027-01-31` is due once. Only bills due before payday count, and the ones due on payday or later are named under the answer, so none goes missing without a word.
+
+The count goes straight through the end of a month. On 24 December, with pay on 28 January, rent due on 1 January is counted:
+
+```sh
+breathing-room --cash 2000 --bills Rent=1800@1 --cadence monthly --anchor 2027-01-28 --today 2026-12-24
+```
+
+```
+Snug. Your bills are covered until payday.
+
+  Cash today      $2,000.00
+  Bills (1)      -$1,800.00
+  Free to spend     $200.00
+  Safe each day       $5.71  for 35 days
+
+  Rent  $1,800.00  due Fri 1 Jan 2027
+
+That is under $20.00 a day. A bill that can move past payday would help.
+
+Next payday: Thu 28 Jan 2027, in 35 days.
+```
+
+- A bill due today counts. So does a full date that has passed, because if you listed it you still owe it.
+- `@1` means the next 1st, today included. If last month's is still unpaid, list it as well without a date.
+- A bill with no date is always counted as due before payday.
+- Due dates work with `--days` too.
+
 ## Command line
 
 ```sh
-npm install -g --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.1.0/breathing-room-calc-1.1.0.tgz
+npm install -g --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.2.0/breathing-room-calc-1.2.0.tgz
 breathing-room
 ```
 
@@ -101,8 +171,11 @@ With no options it asks for your numbers.
 | Option | What it is |
 | --- | --- |
 | `--cash 2400` | Money you have today. Can be below zero. Leave out pay that has not landed |
-| `--bills 1450,60,48` | Bills due before payday. Add names with `Rent=1450,Phone=60`. Use `0` if there are none |
+| `--bills 1450,60,48` | Bills due before payday. Add names with `Rent=1450,Phone=60` and [due dates](#due-dates) with `Rent=1450@1`. Use `0` if there are none |
 | `--days 11` | Days until payday |
+| `--cadence fortnightly` | In place of `--days`: `weekly`, `fortnightly` or `monthly`. Needs `--anchor` |
+| `--anchor 2027-01-01` | Any payday you know, last or next |
+| `--today 2027-01-20` | Count from this date and not from today |
 | `--floor 20` | What an ordinary day needs |
 | `--currency SGD` | USD, SGD, GBP, EUR or AUD. This changes the symbol and converts nothing |
 | `--can-i-afford 150` | See your days before and after buying one thing today |
@@ -191,6 +264,37 @@ breathing-room --cash 1000 --bills Rent=800 --days 5 --can-i-afford 50 --json
 
 `affordable` is `true` when every bill is still covered after buying it. That includes Snug, so read `after.state` if you want to stay Roomy.
 
+With a cadence, a due date or `today`, the result also has the dates it used:
+
+```sh
+breathing-room --cash 1000 --bills Phone=60@20 --cadence fortnightly --anchor 2027-01-01 --today 2027-01-16 --json
+```
+
+```json
+{
+  "currency": "USD",
+  "today": "2027-01-16",
+  "nextPayday": "2027-01-29",
+  "daysUntilPayday": 13,
+  "paydayToday": false,
+  "state": "roomy",
+  "freeToSpendCents": 94000,
+  "dailySafeCents": 7230,
+  "shortfallCents": 0,
+  "coveredBills": [
+    {
+      "name": "Phone",
+      "amountCents": 6000,
+      "dueDate": "2027-01-20"
+    }
+  ],
+  "uncoveredBills": [],
+  "laterBills": []
+}
+```
+
+`paydayToday` is `true` when today is a payday as well. `laterBills` holds the bills due on payday or later, which are not counted. In an `--input` file the fields are `cadence`, `anchor` and `today`, and a bill can have `"dueDay": 1` or `"dueDate": "2027-01-31"`. Without any of these, the JSON is the same as in 1.1.0.
+
 All three states exit with code 0, because Tight is an answer and not an error. Input that cannot be read exits with code 2 and prints `{"error": "..."}`.
 
 ### In scripts, launchers and ledgers
@@ -221,7 +325,7 @@ Both expect an account that holds one currency.
 ## TypeScript
 
 ```sh
-npm install --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.1.0/breathing-room-calc-1.1.0.tgz
+npm install --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.2.0/breathing-room-calc-1.2.0.tgz
 ```
 
 On npm 12, also add `allow-remote=root` to the `.npmrc` in your project. Without it, later runs of `npm install` and `npm ci` stop with `EALLOWREMOTE`.
@@ -247,7 +351,28 @@ shoes.after.state; // "snug"
 shoes.after.dailySafeCents; // 1290
 ```
 
-Both are pure functions, and they run in browsers too. Amounts that are not whole cents are refused, never rounded.
+With a pay schedule, `planUntilPayday` finds the next payday and the bills due before it. Its result goes into either function as it is:
+
+```ts
+import { calculateBreathingRoom, paydaysBetween, planUntilPayday } from "@scales-baby/breathing-room-calc";
+
+const plan = planUntilPayday({
+  today: "2027-01-20",
+  cashCents: 240_000,
+  bills: [{ name: "Rent", amountCents: 145_000, dueDay: 1 }, { name: "Phone", amountCents: 6_000, dueDay: 20 }],
+  cadence: "fortnightly",
+  anchor: "2027-01-01",
+});
+plan.nextPayday; // "2027-01-29"
+plan.daysUntilPayday; // 9
+plan.laterBills; // [{ name: "Rent", amountCents: 145000, dueDate: "2027-02-01" }]
+calculateBreathingRoom(plan).state; // "roomy"
+
+paydaysBetween({ cadence: "fortnightly", anchor: "2027-01-01" }, "2027-01-01", "2027-01-31");
+// ["2027-01-01", "2027-01-15", "2027-01-29"]
+```
+
+They are all pure functions, and they run in browsers too. Amounts that are not whole cents are refused, never rounded.
 
 `parseMoney("1,450.50")` gives `145050`. It refuses text that could mean two amounts, such as `1.200`.
 
@@ -259,8 +384,10 @@ Both are pure functions, and they run in browsers too. Amounts that are not whol
 - If you spend the daily amount every day, the bills are still covered on payday.
 - Every cent of a price comes out of what is free or shows up as missing.
 - A purchase never makes the answer better, and a dearer one is never better than a cheaper one.
+- From payday to payday, every monthly bill in a year is counted exactly once.
+- A clock change never moves a payday.
 
-Each one is checked on thousands of made-up households and purchases, and the arithmetic is checked against a second version written in BigInt.
+The money rules are checked on thousands of made-up households and purchases, and the arithmetic is checked against a second version written in BigInt. The paydays and due dates are checked day by day against a second calendar that shares no code with the first.
 
 ## From the makers of Hoard
 

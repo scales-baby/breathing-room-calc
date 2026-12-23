@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { calculateBreathingRoom, canIAfford, formatMoney } from "../dist/index.js";
+import { calculateBreathingRoom, canIAfford, formatMoney, planUntilPayday } from "../dist/index.js";
 import { askFor, readBills, readDays } from "../dist/read.js";
 
 // Every test here runs the built command as its own process.
@@ -13,8 +13,8 @@ const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), "breathing-room-"));
 after(() => rmSync(folder, { recursive: true, force: true }));
 
-function run(args: string[], input = "") {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], { input, encoding: "utf8" });
+function run(args: string[], input = "", env: Record<string, string> = {}) {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], { input, encoding: "utf8", env: { ...process.env, ...env } });
   return { code: status, out: stdout, err: stderr };
 }
 function json(args: string[], input?: string) {
@@ -195,6 +195,88 @@ describe("--can-i-afford", () => {
   });
 });
 
+describe("--cadence", () => {
+  const PAID = ["--cadence", "fortnightly", "--anchor", "2027-01-01"];
+  const on = (today: string, extra: string[] = []) => ["--today", today, "--cash", "1000", "--bills", "Rent=600@1,Phone=60@20", ...PAID, ...extra];
+  const input = { cashCents: 100_000, bills: [{ name: "Rent", amountCents: 60_000, dueDay: 1 }, { name: "Phone", amountCents: 6_000, dueDay: 20 }], cadence: "fortnightly", anchor: "2027-01-01" } as const;
+
+  test("--json adds the dates around what the library returns", () => {
+    const { code, data } = json(on("2027-01-16"));
+    const plan = planUntilPayday({ ...input, today: "2027-01-16" });
+    assert.equal(code, 0);
+    assert.deepEqual(data, { currency: "USD", today: "2027-01-16", nextPayday: "2027-01-29", daysUntilPayday: 13, paydayToday: false, ...calculateBreathingRoom(plan), laterBills: plan.laterBills });
+    assert.deepEqual(Object.keys(data), ["currency", "today", "nextPayday", "daysUntilPayday", "paydayToday", "state", "freeToSpendCents", "dailySafeCents", "shortfallCents", "coveredBills", "uncoveredBills", "laterBills"]);
+  });
+  test("--can-i-afford works on fortnightly pay, on both sides of a third payday", () => {
+    const buy = (today: string) => json(on(today, ["--can-i-afford", "500"])).data;
+    assert.deepEqual([buy("2027-01-28").affordable, buy("2027-01-29").affordable], [true, false]);
+    assert.deepEqual([buy("2027-01-28").nextPayday, buy("2027-01-29").nextPayday], ["2027-01-29", "2027-02-12"]);
+    const plan = planUntilPayday({ ...input, today: "2027-01-29" });
+    const { today, nextPayday, daysUntilPayday, paydayToday, laterBills } = plan;
+    assert.deepEqual(buy("2027-01-29"), { currency: "USD", today, nextPayday, daysUntilPayday, paydayToday, ...canIAfford(plan, 50_000), laterBills });
+  });
+  test("the words name the next payday, the due dates and what is left out", () => {
+    const { code, out, err } = run(on("2027-01-15"));
+    assert.deepEqual([code, err], [0, ""]);
+    assert.match(out, /^Roomy\.[^]*for 14 days\n\n  Phone  \$60\.00  due Wed 20 Jan 2027\n[^]*\nNext payday: Fri 29 Jan 2027, in 14 days\.\nToday is a payday too\.[^\n]*\nNot counted, due on payday or later: Rent \(Mon 1 Feb 2027\)\.\n$/);
+    assert.match(run(on("2027-01-28")).out, /Next payday: Fri 29 Jan 2027, tomorrow\.\n/);
+    assert.match(run(on("2027-01-28", ["--can-i-afford", "5"])).out, /Next payday: Fri 29 Jan 2027, tomorrow\./);
+  });
+  test("Tight shows the due dates too", () => {
+    const { out } = run(["--today", "2027-01-29", "--cash", "500", "--bills", "Rent=600@1,Gym=5@31", ...PAID]);
+    assert.match(out, /^Tight\.[^]*Gym +\$5\.00  covered, due Sun 31 Jan 2027\n  Rent +\$600\.00  \$495\.00 ready, \$105\.00 to find, due Mon 1 Feb 2027\n/);
+    assert.doesNotMatch(out, /overspent|over budget|fail|bad|warning|should|!/i);
+  });
+  test("biweekly and any case are read as fortnightly", () => {
+    assert.deepEqual(json(["--today", "2027-01-16", "--cash", "1", "--bills", "0", "--cadence", "BiWeekly", "--anchor", "2027-01-01"]).data.nextPayday, "2027-01-29");
+  });
+  test("rent on 1 January is counted on 24 December", () => {
+    const base = ["--today", "2026-12-24", "--cash", "2000", "--bills", "Rent=1800@2027-01-01"];
+    for (const paid of [["--cadence", "monthly", "--anchor", "2027-01-28"], ["--days", "35"]]) {
+      const { data } = json([...base, ...paid]);
+      assert.deepEqual([data.nextPayday, data.daysUntilPayday, data.freeToSpendCents, data.state], ["2027-01-28", 35, 20_000, "snug"]);
+    }
+    assert.match(json(base).data.error, /Add --days or --cadence\./);
+  });
+  test("--input takes the same fields, and --today wins", () => {
+    const file = JSON.stringify({ ...input, today: "2027-01-16", currency: "GBP" });
+    assert.equal(json(["--input", "-"], file).data.nextPayday, "2027-01-29");
+    assert.equal(json(["--input", "-", "--today", "2027-01-30"], file).data.nextPayday, "2027-02-12");
+  });
+  test("without --today it counts from the local date", () => {
+    for (const TZ of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+      const local = () => {
+        const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
+        return `${parts.year}-${parts.month}-${parts.day}`;
+      };
+      const before = local();
+      const { today } = JSON.parse(run(["--cash", "1", "--bills", "0", ...PAID, "--json"], "", { TZ }).out);
+      assert.ok([before, local()].includes(today), `${TZ}: ${today}`);
+    }
+  });
+
+  const NOW = ["--today", "2027-01-16", "--cash", "1", "--bills", "0"];
+  const bad: [string, string[], RegExp][] = [
+    ["a cadence without an anchor", [...NOW, "--cadence", "weekly"], /--cadence needs --anchor/],
+    ["an anchor without a cadence", [...NOW, "--anchor", "2027-01-01"], /--anchor needs --cadence/],
+    ["days and a cadence", [...NOW, ...PAID, "--days", "3"], /Use --days or --cadence, not both/],
+    ["a cadence it does not know", [...NOW, "--cadence", "daily", "--anchor", "2027-01-01"], /"daily" is not a supported cadence/],
+    ["an anchor that is not a real date", [...NOW, "--cadence", "weekly", "--anchor", "2027-02-30"], /--anchor must be a real date/],
+    ["a today that is not a real date", ["--today", "tomorrow", "--cash", "1", "--bills", "0", "--days", "1"], /--today must be a real date/],
+    ["a due day past 31", ["--cash", "1", "--bills", "5@32", "--days", "1"], /"32" must be a real date/],
+    ["a blank due date", ["--cash", "1", "--bills", "5@", "--days", "1"], /must be a real date/],
+    ["two due dates on one bill", ["--cash", "1", "--bills", "5@1@2", "--days", "1"], /more than one @/],
+    ["--input with a cadence flag", ["--input", "-", "--cadence", "weekly"], /Use --input or --cadence, not both/],
+  ];
+  for (const [name, args, message] of bad) {
+    test(`refuses ${name}`, () => {
+      const { code, out, err } = run(args);
+      assert.deepEqual([code, out], [2, ""]);
+      assert.match(err, message);
+    });
+  }
+});
+
 describe("the words", () => {
   const say = (cash: string, bills: string, days = "11") => run(["--cash", cash, "--bills", bills, "--days", days, "--currency", "SGD"]).out;
   test("Roomy", () => assert.match(say("2400", "1450,60,48"), /^Roomy\. Your bills are covered[^]*S\$842\.00[^]*S\$76\.54  for 11 days/));
@@ -225,6 +307,9 @@ describe("the words", () => {
 describe("reading answers", () => {
   test("bills with and without names", () => {
     assert.deepEqual(readBills("Rent = 1450, 60.50"), [{ name: "Rent", amountCents: 145_000 }, { amountCents: 6_050 }]);
+  });
+  test("bills with due dates", () => {
+    assert.deepEqual(readBills("Rent=1450@1, 60 @ 2027-01-05,a@b=5"), [{ name: "Rent", amountCents: 145_000, dueDay: 1 }, { amountCents: 6_000, dueDate: "2027-01-05" }, { name: "a@b", amountCents: 500 }]);
   });
   test("0 means no bills", () => assert.deepEqual(readBills(" 0 "), []));
   test("days", () => assert.deepEqual(["0", " 11 "].map(readDays), [0, 11]));

@@ -1,8 +1,9 @@
 // The words for a result. No blame, and Tight always comes with a next step.
 
 import type { Affordability } from "./afford.js";
-import type { BreathingRoom, BreathingRoomInput } from "./engine.js";
+import type { Bill, BreathingRoom, BreathingRoomInput } from "./engine.js";
 import { formatMoney, type Currency } from "./money.js";
+import type { Plan } from "./plan.js";
 
 const plain = (name: string) => name.replace(/\p{Cc}+/gu, " ");
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -18,30 +19,57 @@ function table(rows: string[][], amounts = 1): string {
   return rows.map((row) => `  ${line(row).join("  ")}`.trimEnd()).join("\n");
 }
 
-type Known = Required<Pick<BreathingRoomInput, "cashCents" | "daysUntilPayday" | "dailyFloorCents">>;
+export type Known = Pick<BreathingRoomInput, "bills"> & Required<Pick<BreathingRoomInput, "cashCents" | "daysUntilPayday" | "dailyFloorCents">>;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2027-01-29" is Fri 29 Jan 2027, the same on every computer. */
+function sayDate(date: string): string {
+  const day = new Date(date);
+  return `${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]} ${date.slice(0, 4)}`;
+}
+const due = (bill: Bill) => (bill.dueDate === undefined ? "" : `due ${sayDate(bill.dueDate)}`);
+
+/** Which payday this counts to, and which bills wait until after it. */
+function sayPlan(plan: Plan | undefined): string[] {
+  if (!plan) return [];
+  const { nextPayday, daysUntilPayday: days, paydayToday, laterBills } = plan;
+  const when = days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+  return [
+    [
+      `Next payday: ${sayDate(nextPayday)}, ${when}.`,
+      ...(paydayToday && days ? ["Today is a payday too. Count that pay in your cash once it lands."] : []),
+      ...(laterBills.length ? [`Not counted, due on payday or later: ${laterBills.map((bill) => `${plain(bill.name)} (${sayDate(bill.dueDate!)})`).join(", ")}.`] : []),
+    ].join("\n"),
+  ];
+}
+
 const STATE = { roomy: "Roomy", snug: "Snug", tight: "Tight" } as const;
 
 export function describe(
   input: Known,
   room: BreathingRoom,
   currency: Currency,
+  plan?: Plan,
 ): string {
   const say = (cents: number) => formatMoney(cents, currency);
   const bills = [...room.coveredBills, ...room.uncoveredBills];
-  const due = bills.reduce((sum, bill) => sum + bill.amountCents, 0);
+  const total = bills.reduce((sum, bill) => sum + bill.amountCents, 0);
   const sums = [
     ["Cash today", say(input.cashCents)],
-    [`Bills (${bills.length})`, say(due ? -due : 0)],
+    [`Bills (${bills.length})`, say(total ? -total : 0)],
   ];
+
+  const note = (text: string, bill: Bill) => [text, due(bill)].filter(Boolean).join(", ");
 
   if (room.state === "tight") {
     const lines = [
       ...(input.cashCents < 0 ? [["Balance below zero", say(-input.cashCents), "to bring back to zero"]] : []),
-      ...room.coveredBills.map((bill) => [plain(bill.name), say(bill.amountCents), "covered"]),
+      ...room.coveredBills.map((bill) => [plain(bill.name), say(bill.amountCents), note("covered", bill)]),
       ...room.uncoveredBills.map((bill) => [
         plain(bill.name),
         say(bill.amountCents),
-        bill.fundedCents ? `${say(bill.fundedCents)} ready, ${say(bill.shortCents)} to find` : "to find",
+        note(bill.fundedCents ? `${say(bill.fundedCents)} ready, ${say(bill.shortCents)} to find` : "to find", bill),
       ]),
     ];
     return [
@@ -51,6 +79,7 @@ export function describe(
       bills.length
         ? "Ask whoever you owe what can move, before the first due date. Other plans can wait."
         : "Bring it back to zero first. Other plans can wait.",
+      ...sayPlan(plan),
     ].join("\n\n");
   }
 
@@ -68,11 +97,14 @@ export function describe(
       ["Free to spend", say(room.freeToSpendCents)],
       ["Safe each day", say(room.dailySafeCents), `for ${days}`],
     ]),
+    // With due dates, show which bills were counted.
+    ...(bills.some((bill) => bill.dueDate) ? [table(bills.map((bill) => [plain(bill.name), say(bill.amountCents), due(bill)]))] : []),
     next,
+    ...sayPlan(plan),
   ].join("\n\n");
 }
 
-export function describeAfford(input: Known, { priceCents, before, after }: Affordability, currency: Currency): string {
+export function describeAfford(input: Known, { priceCents, before, after }: Affordability, currency: Currency, plan?: Plan): string {
   const say = (cents: number) => formatMoney(cents, currency);
   const price = say(priceCents);
   const pair = (label: string, read: (room: BreathingRoom) => string, note = "") => [label, read(before), read(after), note];
@@ -109,5 +141,6 @@ export function describeAfford(input: Known, { priceCents, before, after }: Affo
       2,
     ),
     next,
+    ...sayPlan(plan),
   ].join("\n\n");
 }

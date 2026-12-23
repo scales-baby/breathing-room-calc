@@ -1,6 +1,10 @@
 export { canIAfford } from "./afford.js";
 export type { Affordability } from "./afford.js";
+export { CADENCES, nextPayday, parseCadence, paydaysBetween } from "./calendar.js";
+export type { Cadence, NextPayday, PaySchedule } from "./calendar.js";
 export { calculateBreathingRoom, DEFAULT_DAILY_FLOOR_CENTS } from "./engine.js";
 export type { Bill, BillInput, BreathingRoom, BreathingRoomInput, State, UncoveredBill } from "./engine.js";
 export { CURRENCIES, formatMoney, parseCurrency, parseMoney } from "./money.js";
 export type { Currency } from "./money.js";
+export { planUntilPayday } from "./plan.js";
+export type { PaydayInput, Plan, PlanInput, PlannedBill } from "./plan.js";

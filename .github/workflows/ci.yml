@@ -28,3 +28,4 @@ jobs:
           breathing-room --version
           breathing-room --cash 2400 --bills 1450,60,48 --days 11 --currency SGD --json
           breathing-room --cash 2400 --bills 1450,60,48 --days 11 --can-i-afford 150 --json
+          breathing-room --cash 2400 --bills Rent=1450@1,Phone=60@20 --cadence fortnightly --anchor 2027-01-01 --today 2027-01-20 --json
