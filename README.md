@@ -202,18 +202,18 @@ breathing-room --cash 2400 --bills 1450,60,48 --days 11 --can-i-afford 150 --jso
 # roomy
 ```
 
-Take today's cash from hledger:
+Take today's cash from hledger. `-e tomorrow` leaves out future-dated entries, and today's still count:
 
 ```sh
 breathing-room --bills 1450,60,48 --days 11 --can-i-afford 150 --json \
-  --cash "$(hledger balance assets:checking -N --format '%(total)' | tr -d '$ ')"
+  --cash "$(hledger balance assets:checking -N -e tomorrow --format '%(total)' | tr -d '$ ')"
 ```
 
-Or from Beancount:
+Or from Beancount, where `date <= today()` does the same:
 
 ```sh
 breathing-room --bills 1450,60,48 --days 11 --can-i-afford 150 --json \
-  --cash "$(bean-query -q -f csv main.beancount "SELECT sum(number) WHERE account = 'Assets:Checking'" | tail -1 | tr -d '\r')"
+  --cash "$(bean-query -q -f csv main.beancount "SELECT sum(number) WHERE account = 'Assets:Checking' AND date <= today()" | tail -1 | tr -d '\r')"
 ```
 
 Both expect an account that holds one currency.
