@@ -7,7 +7,19 @@
 
 **Am I okay until payday?** Put in your cash, your bills and the days left. Get one calm answer, exact to the cent.
 
-[**Try it in your browser with your own numbers**](https://hoard.scales.baby/#your-numbers), or run it here:
+**Try it in the browser or on iPhone**
+
+| Where | What you get |
+| --- | --- |
+| [Breathing Room](https://hoard.scales.baby/#your-numbers) | This sum in your browser, with your own numbers |
+| [Can I afford this?](https://hoard.scales.baby/can-i-afford-this) | What one purchase leaves for each day until payday |
+| [Singapore rent vs salary](https://hoard.scales.baby/singapore-rent-vs-salary-calculator) | What a rent leaves from your pay after CPF |
+| [Payday style quiz](https://hoard.scales.baby/payday-check) | Four taps, about 20 seconds, just for fun |
+| [**Hoard on the App Store**](https://apps.apple.com/app/id6787685706?pt=127315375&ct=github-breathing-room&mt=8) | A calm budget app for iPhone. Free to download, no account, no bank login |
+
+The web tools are free, with no sign-up. What you type is not saved or sent.
+
+**Or run it here:**
 
 ```sh
 npx -y --allow-remote=all https://github.com/scales-baby/breathing-room-calc/releases/download/v1.2.0/breathing-room-calc-1.2.0.tgz \
@@ -27,11 +39,16 @@ Nothing to fix. Go enjoy your evening.
 
 Thinking of buying something? Add `--can-i-afford 700` to [see your days before and after](#can-i-afford-this).
 
-Paid weekly or every 2 weeks? Add `--cadence` and it [finds your next payday and the bills before it](#paid-weekly-every-2-weeks-or-monthly).
-
 You need Node 22 or later. Your numbers stay on your computer.
 
 It is not on npm yet, so it installs from the GitHub release. npm 12 blocks installs from a URL with `EALLOWREMOTE` unless you pass `--allow-remote=all`. The flag applies to that one command, and npm 10 and 11 accept it too.
+
+## New in v1.2.0
+
+- **Paid weekly, every 2 weeks or monthly?** Add `--cadence` and it [finds your next payday](#paid-weekly-every-2-weeks-or-monthly) and counts the days for you.
+- **Months with 3 paychecks work.** Fortnightly pay is counted every 14 days, not twice a month, so the extra payday lands on the right date.
+- **Bills are safe across the end of a month.** Give a bill a [due date](#due-dates) and it counts if it falls before payday. On 24 December, with pay on 28 January, rent due on 1 January is counted.
+- **425 tests, all passing.** See [what they hold it to](#what-the-tests-hold-it-to).
 
 ## The rule
 
@@ -391,7 +408,11 @@ The money rules are checked on thousands of made-up households and purchases, an
 
 ## From the makers of Hoard
 
-[Hoard](https://hoard.scales.baby) is a calm budget app for iPhone with no bank login. The [browser version](https://hoard.scales.baby/#your-numbers) of this sum asks for your planned spending in place of days and a daily floor. The rule is the same.
+[Hoard](https://hoard.scales.baby) is a calm budget app for iPhone with no account and no bank login. It shows your Spare Stash: what is left after bills, everyday spending and savings goals. [**Get Hoard on the App Store**](https://apps.apple.com/app/id6787685706?pt=127315375&ct=github-breathing-room&mt=8). It is free to download.
+
+Roomy, Snug and Tight are here and on the website, and not in the App Store version today. The [browser version](https://hoard.scales.baby/#your-numbers) of this sum asks for your planned spending in place of days and a daily floor. The rule is the same.
+
+More free tools in your browser: [Can I afford this?](https://hoard.scales.baby/can-i-afford-this), [Singapore rent vs salary](https://hoard.scales.baby/singapore-rent-vs-salary-calculator) and the [payday style quiz](https://hoard.scales.baby/payday-check).
 
 This is arithmetic, not financial advice.
 
